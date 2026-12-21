@@ -1304,15 +1304,23 @@ service cloud.firestore {
   </div>
 
   <div id="onboarding-modal" class="modal-backdrop hidden" style="z-index:110;">
-    <div class="modal-box" style="max-width:390px;">
+    <div class="modal-box" style="max-width:400px;">
       <div class="modal-header"><h3>أكمل بيانات حسابك</h3></div>
       <p style="font-size:13px;color:var(--text-muted);line-height:1.55;margin-bottom:12px;">
-        للدخول للمحادثات لازم تسجّل <strong>اسمك</strong> و<strong>رقم هاتفك</strong> عشان صحابك يقدروا يضيفوك بالرقم.
+        أخذنا <strong>الجيميل</strong> بتاعك، وجهّزنالك أسهل <strong>يوزرنيم متاح</strong> تلقائيًا عشان يكون لكل حساب يوزر فريد.
       </p>
       <form id="onboarding-form">
         <div class="field">
-          <label for="onboard-name-input">الاسم</label>
-          <input id="onboard-name-input" type="text" placeholder="مثال: أحمد" required />
+          <label for="onboard-email-display">البريد الإلكتروني (Gmail)</label>
+          <input id="onboard-email-display" type="email" dir="ltr" readonly style="opacity:0.8;background:var(--bg-search,#f0f2f5);cursor:default;" />
+        </div>
+        <div class="field">
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:4px;">
+            <label for="onboard-name-input" style="margin:0;">اليوزر نيم (فريد لكل حساب)</label>
+            <button type="button" id="suggest-username-btn" style="font-size:11.5px;font-weight:700;color:var(--accent-dark,var(--accent));background:transparent;border:none;cursor:pointer;padding:2px 4px;">🔄 اقتراح يوزر تاني</button>
+          </div>
+          <input id="onboard-name-input" type="text" dir="auto" placeholder="مثال: ahmed" required />
+          <div id="onboard-suggest-hint" style="font-size:11.5px;color:#16a34a;margin-top:4px;line-height:1.4;"></div>
         </div>
         <div class="field">
           <label for="onboard-phone-input">رقم الهاتف</label>
@@ -2403,6 +2411,16 @@ service cloud.firestore {
       const userRef = db.collection('users').doc(myEmail);
       const newNameRef = db.collection('usernames').doc(key);
 
+      const patch = {
+        name: cleanName,
+        nameLower: key,
+        email: myEmail,
+        lastSeen: Date.now()
+      };
+      if (phone !== undefined) patch.phone = phone;
+      if (bio !== undefined) patch.bio = bio;
+      if (photoURL !== undefined) patch.photoURL = photoURL;
+
       try {
         await db.runTransaction(async (tx) => {
           const [userSnap, nameSnap] = await Promise.all([tx.get(userRef), tx.get(newNameRef)]);
@@ -2416,6 +2434,17 @@ service cloud.firestore {
           const oldData = userSnap.exists ? (userSnap.data() || {}) : {};
           const oldKey = usernameKey(oldData.nameLower || oldData.name || '');
 
+          // Read oldNameRef before any writes
+          let oldNameRef = null;
+          let shouldDelOld = false;
+          if (oldKey && oldKey !== key) {
+            oldNameRef = db.collection('usernames').doc(oldKey);
+            const oldNameSnap = await tx.get(oldNameRef);
+            if (oldNameSnap.exists && String((oldNameSnap.data() || {}).email || '').toLowerCase() === myEmail) {
+              shouldDelOld = true;
+            }
+          }
+
           if (!nameSnap.exists) {
             tx.set(newNameRef, {
               email: myEmail,
@@ -2424,33 +2453,34 @@ service cloud.firestore {
               createdAt: Date.now()
             });
           }
-
-          // Release old username reservation if user changed their name
-          if (oldKey && oldKey !== key) {
-            const oldNameRef = db.collection('usernames').doc(oldKey);
-            const oldNameSnap = await tx.get(oldNameRef);
-            if (oldNameSnap.exists && String((oldNameSnap.data() || {}).email || '').toLowerCase() === myEmail) {
-              tx.delete(oldNameRef);
-            }
+          if (shouldDelOld && oldNameRef) {
+            tx.delete(oldNameRef);
           }
-
-          const patch = {
-            name: cleanName,
-            nameLower: key,
-            email: myEmail,
-            lastSeen: Date.now()
-          };
-          if (phone !== undefined) patch.phone = phone;
-          if (bio !== undefined) patch.bio = bio;
-          if (photoURL !== undefined) patch.photoURL = photoURL;
           tx.set(userRef, patch, { merge: true });
         });
         return { ok: true };
       } catch (err) {
-        if (err && (err.message === 'NAME_TAKEN' || err.code === 'permission-denied')) {
+        console.warn('claimUniqueNameAndSaveProfile error:', err && err.code, err && err.message);
+        if (err && err.message === 'NAME_TAKEN') {
           return { ok: false, error: 'الاسم ده مستخدم بالفعل من حساب تاني، اختار اسم مختلف.' };
         }
-        return { ok: false, error: 'تعذر حفظ الاسم على السيرفر الآن. حاول مرة تانية.' };
+        // Fallback: save profile directly to users/{email} so a missing usernames rule or transient tx error never locks out a new account
+        try {
+          await userRef.set(patch, { merge: true });
+          db.collection('usernames').doc(key).set({
+            email: myEmail,
+            name: cleanName,
+            nameLower: key,
+            createdAt: Date.now()
+          }, { merge: true }).catch(() => {});
+          return { ok: true };
+        } catch (err2) {
+          console.warn('Direct profile save fallback failed:', err2 && err2.code, err2 && err2.message);
+          if (err2 && err2.code === 'permission-denied') {
+            return { ok: false, error: 'صلاحيات قاعدة البيانات مرفوضة — افتح Firebase Console ← Firestore ← Rules واضغط Publish للقواعد الجديدة.' };
+          }
+          return { ok: false, error: `تعذر حفظ الحساب على السيرفر (${(err2 && err2.code) || (err && err.code) || 'network'}).` };
+        }
       }
     }
 
@@ -2807,7 +2837,22 @@ service cloud.firestore {
 
         prefs.lastCloudBackupAt = nowTs;
         savePrefs();
-        updateCloudBackupUI();
+        const _sugBtn = document.getElementById('suggest-username-btn');
+      if (_sugBtn) {
+        _sugBtn.addEventListener('click', async () => {
+          if (!currentUser) return;
+          const hintEl = document.getElementById('onboard-suggest-hint');
+          const nameInp = document.getElementById('onboard-name-input');
+          _sugBtn.disabled = true;
+          if (hintEl) hintEl.textContent = '⏳ جاري البحث عن يوزر متاح...';
+          _suggestOffset += 1;
+          const nextU = await suggestAvailableUsername(currentUser, _suggestOffset);
+          if (nameInp) nameInp.value = nextU;
+          if (hintEl) hintEl.textContent = `✅ يوزر متاح جديد: ${nextU}`;
+          _sugBtn.disabled = false;
+        });
+      }
+      updateCloudBackupUI();
         if (isManual) toast(`تم النسخ الاحتياطي السحابي بنجاح (${roomIds.length} محادثة).`);
         else toast('تم عمل نسخة احتياطية سحابية تلقائية بنجاح ☁️');
       } catch (e) {
@@ -3472,8 +3517,38 @@ service cloud.firestore {
         });
     }
 
+    let _suggestOffset = 0;
+    function baseUsernameFromGmail(user) {
+      const emailPart = String((user && user.email) || '').split('@')[0] || '';
+      // Prefer simple alphanumeric handle from Gmail prefix (strips dots/symbols)
+      let clean = emailPart.toLowerCase().replace(/[^a-z0-9؀-ۿ]/g, '').slice(0, 14);
+      if (!clean) {
+        clean = String((user && user.displayName) || 'user').toLowerCase().replace(/[^a-z0-9؀-ۿ]/g, '').slice(0, 14);
+      }
+      return clean || 'user';
+    }
+    async function suggestAvailableUsername(user, startOffset = 0) {
+      const myEmail = String((user && user.email) || '').toLowerCase();
+      const base = baseUsernameFromGmail(user);
+      const candidates = [];
+      if (startOffset === 0) candidates.push(base);
+      for (let i = Math.max(1, startOffset); i < startOffset + 15; i++) {
+        candidates.push(`${base}${i}`);
+      }
+      for (const cand of candidates) {
+        try {
+          if (!db) return cand;
+          const taken = await isNameTakenByOther(cand, myEmail);
+          if (!taken) return cand;
+        } catch (e) {
+          return cand;
+        }
+      }
+      return `${base}${Math.floor(100 + Math.random() * 899)}`;
+    }
+
     async function ensureProfileCompleted(user) {
-      let existingName = (user.displayName || '').trim();
+      let existingName = '';
       let existingPhone = normalizePhone(prefs.phone || '');
 
       if (db) {
@@ -3495,10 +3570,30 @@ service cloud.firestore {
         return true;
       }
 
-      document.getElementById('onboard-name-input').value = existingName;
-      document.getElementById('onboard-phone-input').value = existingPhone;
+      const emailBox = document.getElementById('onboard-email-display');
+      const nameInp = document.getElementById('onboard-name-input');
+      const phoneInp = document.getElementById('onboard-phone-input');
+      const hintEl = document.getElementById('onboard-suggest-hint');
+      if (emailBox) emailBox.value = (user.email || '').toLowerCase();
+      if (phoneInp) phoneInp.value = existingPhone;
       document.getElementById('onboard-error').classList.add('hidden');
       openModal('onboarding-modal');
+
+      // Check if existing name is already taken or empty -> auto-suggest easiest available username from Gmail
+      let useName = existingName;
+      let autoSuggested = false;
+      if (!useName || (db && await isNameTakenByOther(useName, user.email.toLowerCase()).catch(() => false))) {
+        if (hintEl) hintEl.textContent = '⏳ جاري تجهيز أسهل يوزرنيم متاح من الجيميل...';
+        _suggestOffset = 0;
+        useName = await suggestAvailableUsername(user, 0);
+        autoSuggested = true;
+      }
+      if (nameInp) nameInp.value = useName;
+      if (hintEl) {
+        hintEl.textContent = autoSuggested
+          ? `✅ اخترنالك أسهل يوزر متاح تلقائيًا: ${useName} (تقدر تعدّله لو حبيت)`
+          : '';
+      }
       return false;
     }
 
