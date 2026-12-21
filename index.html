@@ -850,8 +850,12 @@
 
       <!-- Contacts Tab -->
       <div id="tab-contacts" class="side-section-pad hidden">
-        <button type="button" class="primary-btn" id="add-contact-open-btn">+ إضافة جهة اتصال</button>
+        <div style="display:flex;flex-direction:column;gap:6px;margin-bottom:4px;">
+          <input id="friends-search-input" type="text" dir="auto" autocomplete="off" placeholder="ابحث باسم المستخدم أو الرقم (مثال: انا)" style="width:100%;padding:10px 12px;border-radius:10px;border:1px solid var(--border);background:var(--input-bg,var(--surface,#fff));color:var(--text);font-size:13.5px;outline:none;" />
+          <div id="friends-search-results" class="dir-search-section hidden" style="margin:0;"></div>
+        </div>
         <div id="contacts-list" style="display:flex;flex-direction:column;gap:8px;"></div>
+        <button type="button" class="secondary-btn" id="add-contact-open-btn" style="margin-top:6px;font-size:12.5px;">+ إضافة يدوية (اختياري)</button>
       </div>
 
       <!-- Status Tab -->
@@ -894,6 +898,7 @@
             <button class="icon-btn" id="chat-menu-btn" title="خيارات"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.9"/><circle cx="12" cy="12" r="1.9"/><circle cx="12" cy="19" r="1.9"/></svg></button>
           </div>
           <div id="chat-menu-popover" class="chat-menu-popover hidden">
+            <button type="button" class="chat-menu-item hidden" id="manage-group-btn"><span>إدارة المجموعة</span></button>
             <button type="button" class="chat-menu-item" id="toggle-pin-chat-btn"><span>تثبيت المحادثة</span></button>
             <button type="button" class="chat-menu-item" id="toggle-mute-btn"><span>كتم الإشعارات</span></button>
             <button type="button" class="chat-menu-item" id="toggle-fav-btn"><span>إضافة للمفضلة</span></button>
@@ -989,6 +994,29 @@
         <div class="field"><label>إيميلات الأعضاء (كل إيميل في سطر)</label><textarea id="group-members-input" rows="4" dir="ltr" placeholder="ali@gmail.com&#10;sara@gmail.com" required></textarea></div>
         <button type="submit" class="primary-btn">إنشاء المجموعة</button>
       </form>
+    </div>
+  </div>
+
+  <div id="manage-group-modal" class="modal-backdrop hidden">
+    <div class="modal-box" style="max-width:420px;">
+      <div class="modal-header"><h3>إدارة المجموعة</h3><button class="icon-btn" data-close-modal="manage-group-modal">✕</button></div>
+      <div class="field">
+        <label>اسم المجموعة</label>
+        <div style="display:flex;gap:8px;">
+          <input id="mg-name-input" type="text" />
+          <button type="button" class="primary-btn" id="mg-rename-btn" style="width:auto;padding:0 14px;">حفظ</button>
+        </div>
+      </div>
+      <div class="field">
+        <label>إضافة عضو بالإيميل</label>
+        <div style="display:flex;gap:8px;">
+          <input id="mg-add-member-input" type="email" dir="ltr" placeholder="friend@gmail.com" />
+          <button type="button" class="primary-btn" id="mg-add-member-btn" style="width:auto;padding:0 14px;">إضافة</button>
+        </div>
+      </div>
+      <p style="font-size:12.5px;font-weight:700;margin:10px 0 6px;">الأعضاء الحاليين:</p>
+      <div id="mg-members-list" style="display:flex;flex-direction:column;gap:6px;max-height:180px;overflow-y:auto;"></div>
+      <button type="button" class="danger-btn" id="mg-leave-btn" style="margin-top:12px;">مغادرة المجموعة</button>
     </div>
   </div>
 
@@ -1117,36 +1145,81 @@
         <input type="file" id="backup-file-input" accept="application/json" class="hidden" />
       </div>
 
+      <div id="cloud-backup-card" style="margin-top:12px;padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:var(--panel-2, rgba(0,0,0,0.03));">
+        <p style="font-size:12.5px;font-weight:700;margin:0 0 8px;">☁️ التخزين والاسترجاع السحابي التلقائي</p>
+        <div class="toggle-row" style="padding:4px 0;">
+          <span style="font-size:12.5px;">تخزين سحابي تلقائي (كل 3 أيام)</span>
+          <input type="checkbox" id="chk-auto-backup" />
+        </div>
+        <div class="toggle-row" style="padding:4px 0;">
+          <span style="font-size:12.5px;">مراجعة واسترجاع تلقائي (يوميًا)</span>
+          <input type="checkbox" id="chk-auto-restore" />
+        </div>
+        <div id="cloud-backup-status" style="font-size:11.5px;color:var(--muted,#667781);margin:6px 0 2px;line-height:1.5;">آخر نسخة سحابية: لم يتم بعد</div>
+        <div id="cloud-restore-status" style="font-size:11.5px;color:var(--muted,#667781);margin:0 0 8px;line-height:1.5;">آخر استرجاع تلقائي: لم يتم بعد</div>
+        <div style="display:flex;gap:8px;">
+          <button type="button" class="secondary-btn" id="cloud-backup-now-btn">☁️ نسخ سحابي الآن</button>
+          <button type="button" class="secondary-btn" id="cloud-restore-now-btn">🔄 استرجاع الآن</button>
+        </div>
+      </div>
+
       <details class="rules-collapse">
         <summary>قواعد Firestore للمزامنة (متقدم)</summary>
         <div class="code-box" id="rules-code-box">rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    match /users/{userId} {
-      allow read, write: if request.auth != null;
+    match /users/{userEmail} {
+      allow read: if request.auth != null;
+      allow write: if request.auth != null && request.auth.token.email.lower() == userEmail.lower();
+      match /contacts/{contactId} {
+        allow read, write: if request.auth != null && request.auth.token.email.lower() == userEmail.lower();
+      }
+      match /backups/{backupId} {
+        allow read, write: if request.auth != null && request.auth.token.email.lower() == userEmail.lower();
+      }
     }
     match /usernames/{nameKey} {
       allow read: if request.auth != null;
       allow create: if request.auth != null
         && !exists(/databases/$(database)/documents/usernames/$(nameKey))
-        && request.resource.data.email == request.auth.token.email;
+        && request.resource.data.email.lower() == request.auth.token.email.lower();
       allow delete: if request.auth != null
-        && resource.data.email == request.auth.token.email;
+        && resource.data.email.lower() == request.auth.token.email.lower();
     }
     match /statuses/{statusId} {
-      allow read, write: if request.auth != null;
+      allow read: if request.auth != null;
+      allow create: if request.auth != null
+        && request.resource.data.authorEmail.lower() == request.auth.token.email.lower();
+      allow update, delete: if request.auth != null
+        && resource.data.authorEmail.lower() == request.auth.token.email.lower();
     }
     match /rooms/{roomId} {
-      allow read, write: if request.auth != null;
+      allow read, update, delete: if request.auth != null
+        && request.auth.token.email.lower() in resource.data.participants;
+      allow create: if request.auth != null
+        && request.auth.token.email.lower() in request.resource.data.participants;
       match /messages/{msgId} {
-        allow read, write: if request.auth != null;
+        allow read, write: if request.auth != null
+          && request.auth.token.email.lower() in get(/databases/$(database)/documents/rooms/$(roomId)).data.participants;
       }
     }
     match /calls/{callId} {
-      allow read, write: if request.auth != null;
+      allow read, update, delete: if request.auth != null
+        && (resource.data.callerEmail.lower() == request.auth.token.email.lower()
+            || resource.data.calleeEmail.lower() == request.auth.token.email.lower());
+      allow create: if request.auth != null
+        && request.resource.data.callerEmail.lower() == request.auth.token.email.lower();
+      match /{sub=**} {
+        allow read, write: if request.auth != null
+          && (get(/databases/$(database)/documents/calls/$(callId)).data.callerEmail.lower() == request.auth.token.email.lower()
+              || get(/databases/$(database)/documents/calls/$(callId)).data.calleeEmail.lower() == request.auth.token.email.lower());
+      }
     }
     match /feedback/{fbId} {
-      allow read, write: if request.auth != null;
+      allow create: if request.auth != null
+        && request.resource.data.userEmail.lower() == request.auth.token.email.lower();
+      allow read: if request.auth != null
+        && resource.data.userEmail.lower() == request.auth.token.email.lower();
     }
   }
 }</div>
@@ -1257,6 +1330,7 @@ service cloud.firestore {
     </div>
   </div>
 
+  <audio id="remote-call-audio" autoplay playsinline></audio>
   <div id="toast" class="toast hidden"></div>
 
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
@@ -1293,7 +1367,7 @@ service cloud.firestore {
     let auth = null, db = null, currentUser = null;
     let rooms = [], contacts = [], statuses = [], scheduledMsgs = [], activeRoomId = null, activeMessages = [], activeFilter = 'all';
     let replyTo = null, editingMsgId = null, forwardingMsg = null;
-    let unsubRooms = null, unsubMsgs = null, unsubStatuses = null;
+    let unsubRooms = null, unsubMsgs = null, unsubStatuses = null, unsubPeer = null, lastSeenTimer = null;
     let audioCtx = null, toastTimer = null, doodleDrawing = false;
     const playedEffectIds = new Set();
     let mediaRecorder = null, audioChunks = [];
@@ -1302,7 +1376,9 @@ service cloud.firestore {
     let prefs = {
       theme: 'light', fontSize: 'font-md', soundOn: true, receipts: true,
       privacyBlur: false, sharpBubbles: false, pin: '', bio: 'مرحباً، أنا أستخدم شات آب!', avatarData: '', wallpaperData: '',
-      favs: [], pinnedChats: [], mutedChats: [], archivedChats: [], unreadMap: {}
+      favs: [], pinnedChats: [], mutedChats: [], archivedChats: [], unreadMap: {},
+      autoBackupEnabled: true, autoRestoreEnabled: true, lastCloudBackupAt: 0, lastCloudRestoreAt: 0,
+      lastActiveRoomId: '', lastRailTab: 'chats', lastFilter: 'all', drafts: {}
     };
 
     // Per-user localStorage keys so contacts & chats ALWAYS persist on device!
@@ -1313,11 +1389,63 @@ service cloud.firestore {
     function loadLocal(name, fallback) {
       try { const r = localStorage.getItem(storeKey(name)); return r ? JSON.parse(r) : fallback; } catch (e) { return fallback; }
     }
+    // Per-email IndexedDB storage (high capacity, isolated per Google account email)
+    let _idbCache = null;
+    let _idbEmail = '';
+    function openUserIDB() {
+      const email = currentUser ? currentUser.email.toLowerCase() : 'guest';
+      if (_idbCache && _idbEmail === email) return Promise.resolve(_idbCache);
+      return new Promise((resolve) => {
+        if (!('indexedDB' in window)) return resolve(null);
+        const req = indexedDB.open('chatapp_store_' + email.replace(/[^a-z0-9@._-]/g, '_'), 1);
+        req.onupgradeneeded = (e) => {
+          const d = e.target.result;
+          if (!d.objectStoreNames.contains('kv')) d.createObjectStore('kv');
+        };
+        req.onsuccess = (e) => { _idbCache = e.target.result; _idbEmail = email; resolve(_idbCache); };
+        req.onerror = () => resolve(null);
+      });
+    }
+    function idbSet(key, val) {
+      openUserIDB().then(d => {
+        if (!d) return;
+        try {
+          const tx = d.transaction('kv', 'readwrite');
+          tx.objectStore('kv').put(val, key);
+        } catch (e) {}
+      });
+    }
+    function idbGet(key) {
+      return openUserIDB().then(d => new Promise((resolve) => {
+        if (!d) return resolve(null);
+        try {
+          const tx = d.transaction('kv', 'readonly');
+          const r = tx.objectStore('kv').get(key);
+          r.onsuccess = () => resolve(r.result === undefined ? null : r.result);
+          r.onerror = () => resolve(null);
+        } catch (e) { resolve(null); }
+      }));
+    }
+    function idbDel(key) {
+      openUserIDB().then(d => {
+        if (!d) return;
+        try {
+          const tx = d.transaction('kv', 'readwrite');
+          tx.objectStore('kv').delete(key);
+        } catch (e) {}
+      });
+    }
     function saveLocal(name, value) {
-      try { localStorage.setItem(storeKey(name), JSON.stringify(value)); } catch (e) { toast('تنبيه: مساحة التخزين المحلية ممتلئة.'); }
+      idbSet(name, value);
+      try { localStorage.setItem(storeKey(name), JSON.stringify(value)); } catch (e) {
+        // Fallback silently to IndexedDB when localStorage 5MB limit is reached
+      }
     }
     function loadPrefs() { try { const r = localStorage.getItem(PREFS_KEY); if (r) prefs = { ...prefs, ...JSON.parse(r) }; } catch (e) {} }
-    function savePrefs() { try { localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)); } catch (e) {} }
+    function savePrefs() {
+      try { localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)); } catch (e) {}
+      if (currentUser) idbSet('prefs_mirror', prefs);
+    }
 
     function setSyncState(ok, msg) {
       cloudHealthy = ok;
@@ -1745,11 +1873,30 @@ service cloud.firestore {
 
     function openRoom(roomId) {
       activeRoomId = roomId; replyTo = null; editingMsgId = null;
-      prefs.unreadMap[roomId] = 0; savePrefs();
+      prefs.lastActiveRoomId = roomId;
+      prefs.unreadMap[roomId] = 0;
+      if (!prefs.drafts || typeof prefs.drafts !== 'object') prefs.drafts = {};
+      savePrefs();
+      const _draftEl = document.getElementById('msg-input');
+      if (_draftEl) {
+        _draftEl.value = prefs.drafts[roomId] || '';
+        const _sendB = document.getElementById('send-btn');
+        const _voiceB = document.getElementById('voice-btn');
+        const _hasTxt = _draftEl.value.trim().length > 0;
+        if (_sendB) _sendB.classList.toggle('hidden', !_hasTxt);
+        if (_voiceB) _voiceB.classList.toggle('hidden', _hasTxt);
+      }
       document.getElementById('app-shell').classList.add('mobile-chat-open');
       if (unsubMsgs) { unsubMsgs(); unsubMsgs = null; }
-      // Load cached messages INSTANTLY so chats never look empty
+      // Load cached messages INSTANTLY from localStorage, then hydrate larger history from per-email IndexedDB
       activeMessages = loadRoomMsgs(roomId);
+      idbGet('msgs_' + roomId).then(idbMsgs => {
+        if (activeRoomId === roomId && Array.isArray(idbMsgs) && idbMsgs.length) {
+          activeMessages = mergeById(activeMessages, idbMsgs).sort((a, b) => (a.ts || 0) - (b.ts || 0));
+          renderMessages();
+        }
+      });
+      subscribePeerPresence(roomId);
       renderChatList();
       renderActiveHeader();
       renderMessages();
@@ -1808,6 +1955,34 @@ service cloud.firestore {
         });
     }
 
+    function fmtLastSeen(ts) {
+      if (!ts) return 'غير متصل';
+      const diff = Date.now() - ts;
+      if (diff < 2 * 60 * 1000) return 'متصل الآن';
+      if (diff < 24 * 60 * 60 * 1000) return 'آخر ظهور ' + fmtTime(ts);
+      return 'آخر ظهور ' + fmtDate(ts) + ' ' + fmtTime(ts);
+    }
+
+    function subscribePeerPresence(roomId) {
+      if (unsubPeer) { unsubPeer(); unsubPeer = null; }
+      const room = rooms.find(r => r.id === roomId);
+      const statusEl = document.getElementById('peer-email');
+      if (!room || !statusEl) return;
+      if (room.isGroup) {
+        statusEl.textContent = `${(room.participants || []).length} أعضاء`;
+        return;
+      }
+      if (!db) { statusEl.textContent = 'متصل'; return; }
+      const p = peerInfo(room);
+      unsubPeer = db.collection('users').doc(p.email.toLowerCase()).onSnapshot(snap => {
+        if (activeRoomId !== roomId) return;
+        const d = snap.exists ? (snap.data() || {}) : {};
+        statusEl.textContent = fmtLastSeen(d.lastSeen);
+        const dot = document.querySelector('.chat-header .online-dot');
+        if (dot) dot.style.background = (d.lastSeen && (Date.now() - d.lastSeen) < 2 * 60 * 1000) ? '#25d366' : '#8696a0';
+      }, () => {});
+    }
+
     function renderActiveHeader() {
       const room = rooms.find(r => r.id === activeRoomId);
       const emptyEl = document.getElementById('empty-chat'), actEl = document.getElementById('active-chat-container');
@@ -1818,7 +1993,8 @@ service cloud.firestore {
       av.style.background = colorOf(p.email);
       av.textContent = room.isGroup ? 'م' : initOf(p.name, p.email);
       document.getElementById('peer-name').textContent = p.name;
-      document.getElementById('peer-email').textContent = room.isGroup ? 'مجموعة' : 'متصل الآن';
+      document.getElementById('peer-email').textContent = room.isGroup ? `${(room.participants || []).length} أعضاء` : 'جاري التحقق...';
+      document.getElementById('manage-group-btn').classList.toggle('hidden', !room.isGroup);
       document.getElementById('toggle-fav-btn').textContent = prefs.favs.includes(room.id) ? 'إزالة من المفضلة' : 'إضافة للمفضلة';
       document.getElementById('toggle-mute-btn').textContent = prefs.mutedChats.includes(room.id) ? 'إلغاء كتم الإشعارات' : 'كتم الإشعارات';
       document.getElementById('toggle-pin-chat-btn').textContent = prefs.pinnedChats.includes(room.id) ? 'إلغاء تثبيت المحادثة' : 'تثبيت المحادثة';
@@ -1842,9 +2018,18 @@ service cloud.firestore {
       if (editingMsgId) document.getElementById('reply-preview-text').textContent = '✏️ تعديل رسالة...';
       else if (replyTo) document.getElementById('reply-preview-text').textContent = `رد على: ${replyTo.text || 'رسالة'}`;
 
-      let html = `<div class="day-pill">اليوم</div>`;
+      let html = '';
+      const dayLabelOf = (ts) => {
+        if (!ts) return 'اليوم';
+        const d = new Date(ts), now = new Date();
+        const d0 = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+        const n0 = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+        if (d0 === n0) return 'اليوم';
+        if (n0 - d0 === 86400000) return 'أمس';
+        return d.toLocaleDateString('ar-EG', { day: 'numeric', month: 'long', year: d.getFullYear() === now.getFullYear() ? undefined : 'numeric' });
+      };
       if (!activeMessages.length) {
-        html += `<div style="margin:auto;color:var(--text-muted);font-size:13px;background:var(--bg-pill-day);padding:8px 16px;border-radius:8px;box-shadow:0 1px 0.5px rgba(11,20,26,0.13);">لا توجد رسائل بعد</div>`;
+        html += `<div class="day-pill">اليوم</div><div style="margin:auto;color:var(--text-muted);font-size:13px;background:var(--bg-pill-day);padding:8px 16px;border-radius:8px;box-shadow:0 1px 0.5px rgba(11,20,26,0.13);">لا توجد رسائل بعد</div>`;
       } else {
         const myEmail = currentUser.email.toLowerCase();
         const visibleMsgs = activeMessages.filter(m => {
@@ -1852,10 +2037,14 @@ service cloud.firestore {
           if (m.hidden && !m.revealed && !isOut) return false;
           return true;
         });
+        let lastDayKey = '';
         html += visibleMsgs.map((m, idx) => {
+          const dKey = dayLabelOf(m.ts);
+          let dayHtml = '';
+          if (dKey !== lastDayKey) { dayHtml = `<div class="day-pill">${esc(dKey)}</div>`; lastDayKey = dKey; }
           const isOut = m.senderEmail === myEmail;
           const prev = visibleMsgs[idx - 1];
-          const firstCls = (!prev || prev.senderEmail !== m.senderEmail) ? 'first-in-group' : '';
+          const firstCls = (!prev || prev.senderEmail !== m.senderEmail || dayLabelOf(prev.ts) !== dKey) ? 'first-in-group' : '';
           const match = term && (m.text || '').toLowerCase().includes(term);
           let body = '';
           if (m.forwarded) body += `<div class="forwarded-tag">↪ معاد توجيهها</div>`;
@@ -1881,7 +2070,7 @@ service cloud.firestore {
           const rxHtml = Object.entries(rxMap).filter(([, arr]) => Array.isArray(arr) && arr.length)
             .map(([emoji, arr]) => `<button type="button" class="reaction-chip" data-rx="${esc(m.id)}" data-emoji="${esc(emoji)}">${emoji} ${arr.length}</button>`).join('');
           const reactionsRow = rxHtml ? `<div class="reactions-row">${rxHtml}</div>` : '';
-          return `
+          return dayHtml + `
             <div class="msg-row ${isOut ? 'out' : 'in'} ${firstCls}" data-msg-id="${esc(m.id)}">
               <div class="msg-bubble ${match ? 'highlight' : ''}">
                 <div class="msg-actions-hover">
@@ -1990,6 +2179,10 @@ service cloud.firestore {
         clean = clean.slice(1).trim();
       }
       if (!clean && !image && !audio && !poll) return;
+      if (clean && prefs.drafts && prefs.drafts[roomId]) {
+        delete prefs.drafts[roomId];
+        savePrefs();
+      }
       const now = Date.now();
       const id = uid();
       const payload = {
@@ -2174,6 +2367,7 @@ service cloud.firestore {
 
     async function searchUsersInCloud(rawQuery) {
       const q = normalizeSearch(rawQuery);
+      const qAr = typeof normalizeArPhrase === 'function' ? normalizeArPhrase(q) : q;
       if (!q) return { error: 'اكتب الاسم أو رقم الهاتف للبحث.' };
       const qPhone = normalizePhone(rawQuery);
       const myEmail = currentUser ? currentUser.email.toLowerCase() : '';
@@ -2181,37 +2375,72 @@ service cloud.firestore {
 
       if (db) {
         try {
-          const snap = await db.collection('users').limit(300).get();
-          snap.forEach(doc => {
-            const d = doc.data() || {};
-            const email = (d.email || doc.id || '').toLowerCase();
-            if (!email) return;
-            const name = String(d.name || email.split('@')[0]).trim();
-            const phone = String(d.phone || '').trim();
-            const nameNorm = normalizeSearch(d.nameLower || name);
-            const phoneNorm = normalizePhone(phone);
-            const emailNorm = normalizeSearch(email);
-
-            let score = 0;
-            if (nameNorm === q) score = 100;
-            else if (qPhone.length >= 7 && phoneNorm === qPhone) score = 95;
-            else if (nameNorm.startsWith(q)) score = 80;
-            else if (nameNorm.includes(q)) score = 60;
-            else if (qPhone.length >= 3 && phoneNorm.includes(qPhone)) score = 50;
-            else if (emailNorm.includes(q)) score = 30;
-
-            if (score > 0) {
-              foundMap.set(email, {
-                name,
-                email,
-                phone,
-                note: d.bio || '',
-                photoURL: d.photoURL || '',
-                isSelf: email === myEmail,
-                score
-              });
-            }
-          });
+          const tasks = [];
+          const key = usernameKey(q);
+          // 1) Exact O(1) username lookup in usernames collection
+          if (key) {
+            tasks.push(db.collection('usernames').doc(key).get().then(uDoc => {
+              if (!uDoc.exists) return null;
+              const u = uDoc.data() || {};
+              const em = String(u.email || '').toLowerCase();
+              if (!em) return null;
+              return db.collection('users').doc(em).get();
+            }).then(dSnap => {
+              if (dSnap && dSnap.exists) {
+                const d = dSnap.data() || {};
+                const em = String(d.email || dSnap.id || '').toLowerCase();
+                foundMap.set(em, { name: String(d.name || em.split('@')[0]).trim(), email: em, phone: String(d.phone || '').trim(), note: d.bio || '', photoURL: d.photoURL || '', isSelf: em === myEmail, score: 100 });
+              }
+            }).catch(() => {}));
+          }
+          // 2) Scalable indexed prefix query on nameLower (works beyond 300 users!)
+          tasks.push(
+            db.collection('users').where('nameLower', '>=', q).where('nameLower', '<=', q + '\uf8ff').limit(50).get()
+              .then(snap => snap.forEach(doc => {
+                const d = doc.data() || {};
+                const em = String(d.email || doc.id || '').toLowerCase();
+                if (!em || foundMap.has(em)) return;
+                const name = String(d.name || em.split('@')[0]).trim();
+                const sc = normalizeSearch(d.nameLower || name) === q ? 100 : 82;
+                foundMap.set(em, { name, email: em, phone: String(d.phone || '').trim(), note: d.bio || '', photoURL: d.photoURL || '', isSelf: em === myEmail, score: sc });
+              })).catch(() => {})
+          );
+          // 3) Indexed phone query if user typed digits
+          if (qPhone.length >= 7) {
+            const cands = [qPhone];
+            if (qPhone.startsWith('0') && qPhone.length === 11) cands.push('20' + qPhone.slice(1), '+20' + qPhone.slice(1));
+            tasks.push(
+              db.collection('users').where('phone', 'in', cands).limit(5).get()
+                .then(snap => snap.forEach(doc => {
+                  const d = doc.data() || {};
+                  const em = String(d.email || doc.id || '').toLowerCase();
+                  if (!em) return;
+                  foundMap.set(em, { name: String(d.name || em.split('@')[0]).trim(), email: em, phone: String(d.phone || '').trim(), note: d.bio || '', photoURL: d.photoURL || '', isSelf: em === myEmail, score: 95 });
+                })).catch(() => {})
+            );
+          }
+          // 4) Light fallback scan for legacy accounts without nameLower
+          tasks.push(
+            db.collection('users').limit(150).get()
+              .then(snap => snap.forEach(doc => {
+                const d = doc.data() || {};
+                const em = String(d.email || doc.id || '').toLowerCase();
+                if (!em || foundMap.has(em)) return;
+                const name = String(d.name || em.split('@')[0]).trim();
+                const phone = String(d.phone || '').trim();
+                const nameNorm = normalizeSearch(d.nameLower || name);
+                const nameAr = typeof normalizeArPhrase === 'function' ? normalizeArPhrase(nameNorm) : nameNorm;
+                const phoneNorm = normalizePhone(phone);
+                let sc = 0;
+                if (nameNorm === q || (qAr && nameAr === qAr)) sc = 100;
+                else if (nameNorm.startsWith(q) || (qAr && nameAr.startsWith(qAr))) sc = 80;
+                else if (nameNorm.includes(q) || (qAr && nameAr.includes(qAr))) sc = 60;
+                else if (qPhone.length >= 3 && phoneNorm.includes(qPhone)) sc = 50;
+                else if (normalizeSearch(em).includes(q)) sc = 30;
+                if (sc > 0) foundMap.set(em, { name, email: em, phone, note: d.bio || '', photoURL: d.photoURL || '', isSelf: em === myEmail, score: sc });
+              })).catch(() => {})
+          );
+          await Promise.all(tasks);
         } catch (err) {
           return { error: 'تعذر البحث في السيرفر الآن. تأكد من الاتصال وقواعد Firestore.' };
         }
@@ -2382,6 +2611,236 @@ service cloud.firestore {
         }, () => {});
     }
 
+
+    // === Auto Cloud Backup (Every 3 Days) & Auto Daily Restore (Per Email) ===
+    const CLOUD_BACKUP_INTERVAL_MS = 3 * 24 * 60 * 60 * 1000;
+    const CLOUD_RESTORE_INTERVAL_MS = 24 * 60 * 60 * 1000;
+    let autoCloudTimer = null;
+    let cloudBackupRunning = false;
+    let cloudRestoreRunning = false;
+
+    function fmtBackupTs(ts) {
+      if (!ts) return 'لم يتم بعد';
+      try {
+        return new Date(ts).toLocaleString('ar-EG', { dateStyle: 'medium', timeStyle: 'short' });
+      } catch (e) {
+        return new Date(ts).toLocaleString();
+      }
+    }
+    function safeBackupRoomId(rid) {
+      return 'room_' + String(rid || '').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 90);
+    }
+    function updateCloudBackupUI() {
+      const cbB = document.getElementById('chk-auto-backup');
+      const cbR = document.getElementById('chk-auto-restore');
+      const stB = document.getElementById('cloud-backup-status');
+      const stR = document.getElementById('cloud-restore-status');
+      if (cbB) cbB.checked = prefs.autoBackupEnabled !== false;
+      if (cbR) cbR.checked = prefs.autoRestoreEnabled !== false;
+      if (stB) {
+        const nextTs = prefs.lastCloudBackupAt ? (prefs.lastCloudBackupAt + CLOUD_BACKUP_INTERVAL_MS) : 0;
+        stB.textContent = prefs.lastCloudBackupAt
+          ? `آخر نسخة سحابية: ${fmtBackupTs(prefs.lastCloudBackupAt)} | القادمة: ${fmtBackupTs(nextTs)}`
+          : 'آخر نسخة سحابية: لم يتم بعد';
+      }
+      if (stR) {
+        const nextR = prefs.lastCloudRestoreAt ? (prefs.lastCloudRestoreAt + CLOUD_RESTORE_INTERVAL_MS) : 0;
+        stR.textContent = prefs.lastCloudRestoreAt
+          ? `آخر استرجاع تلقائي: ${fmtBackupTs(prefs.lastCloudRestoreAt)} | القادم: ${fmtBackupTs(nextR)}`
+          : 'آخر استرجاع تلقائي: لم يتم بعد';
+      }
+    }
+    function slimMsgsForCloud(list) {
+      const sliced = (Array.isArray(list) ? list : []).slice(-400);
+      let out = sliced.map(m => ({ ...m }));
+      // Keep document safely under Firestore's 1MB limit
+      if (JSON.stringify(out).length > 780000) {
+        out = out.map(m => {
+          const copy = { ...m };
+          if (copy.image && String(copy.image).length > 40000) delete copy.image;
+          if (copy.audio && String(copy.audio).length > 40000) delete copy.audio;
+          if (copy.fileData && String(copy.fileData).length > 40000) delete copy.fileData;
+          return copy;
+        });
+      }
+      if (JSON.stringify(out).length > 820000) {
+        out = out.slice(-150);
+      }
+      return out;
+    }
+    async function runCloudBackup(isManual = false) {
+      if (!db || !currentUser || cloudBackupRunning) {
+        if (isManual && !db) toast('النسخ السحابي غير متاح حاليًا (تأكد من الاتصال).');
+        return;
+      }
+      cloudBackupRunning = true;
+      const btn = document.getElementById('cloud-backup-now-btn');
+      if (btn && isManual) { btn.disabled = true; btn.textContent = '⏳ جاري النسخ...'; }
+      try {
+        const email = currentUser.email.toLowerCase();
+        const backupCol = db.collection('users').doc(email).collection('backups');
+        const roomIds = (rooms || []).map(r => r.id).filter(Boolean);
+        const prefsLite = { ...prefs };
+        if (prefsLite.wallpaperData && prefsLite.wallpaperData.length > 60000) delete prefsLite.wallpaperData;
+        if (prefsLite.avatarData && prefsLite.avatarData.length > 60000) delete prefsLite.avatarData;
+
+        const nowTs = Date.now();
+        await backupCol.doc('auto_latest').set({
+          version: 1,
+          email,
+          backedUpAt: nowTs,
+          roomIds,
+          contacts: (contacts || []).slice(0, 500),
+          rooms: (rooms || []).slice(0, 200),
+          statuses: (statuses || []).slice(0, 100),
+          prefsLite
+        });
+
+        // Store per-room message snapshots in parallel chunks of 4
+        for (let i = 0; i < roomIds.length; i += 4) {
+          const batchIds = roomIds.slice(i, i + 4);
+          await Promise.all(batchIds.map(async (rid) => {
+            try {
+              const idbList = await idbGet('msgs_' + rid);
+              const list = Array.isArray(idbList) && idbList.length ? idbList : loadRoomMsgs(rid);
+              const msgs = slimMsgsForCloud(list);
+              await backupCol.doc(safeBackupRoomId(rid)).set({
+                roomId: rid,
+                backedUpAt: nowTs,
+                count: msgs.length,
+                msgs
+              });
+            } catch (e) {}
+          }));
+        }
+
+        prefs.lastCloudBackupAt = nowTs;
+        savePrefs();
+        updateCloudBackupUI();
+        if (isManual) toast(`تم النسخ الاحتياطي السحابي بنجاح (${roomIds.length} محادثة).`);
+        else toast('تم عمل نسخة احتياطية سحابية تلقائية بنجاح ☁️');
+      } catch (e) {
+        console.warn('Cloud backup error:', e);
+        if (isManual) toast('تعذر النسخ السحابي. تأكد من تحديث قواعد Firestore.');
+      } finally {
+        cloudBackupRunning = false;
+        if (btn && isManual) { btn.disabled = false; btn.textContent = '☁️ نسخ سحابي الآن'; }
+      }
+    }
+    async function runCloudRestore(isManual = false) {
+      if (!db || !currentUser || cloudRestoreRunning) {
+        if (isManual && !db) toast('الاسترجاع السحابي غير متاح حاليًا.');
+        return;
+      }
+      cloudRestoreRunning = true;
+      const btn = document.getElementById('cloud-restore-now-btn');
+      if (btn && isManual) { btn.disabled = true; btn.textContent = '⏳ جاري الاسترجاع...'; }
+      try {
+        const email = currentUser.email.toLowerCase();
+        const backupCol = db.collection('users').doc(email).collection('backups');
+        const snap = await backupCol.doc('auto_latest').get();
+        if (!snap.exists) {
+          prefs.lastCloudRestoreAt = Date.now();
+          savePrefs();
+          updateCloudBackupUI();
+          if (isManual) toast('لا توجد نسخة سحابية محفوظة بعد.');
+          return;
+        }
+        const meta = snap.data() || {};
+        let restoredCount = 0;
+
+        // Merge contacts without duplicates
+        if (Array.isArray(meta.contacts) && meta.contacts.length) {
+          const seenC = new Set((contacts || []).map(c => (c.id || c.email || c.phone || '').toLowerCase()));
+          meta.contacts.forEach(c => {
+            const k = (c.id || c.email || c.phone || '').toLowerCase();
+            if (k && !seenC.has(k)) { contacts.push(c); seenC.add(k); restoredCount++; }
+          });
+          persistContacts();
+        }
+        // Merge rooms without duplicates
+        if (Array.isArray(meta.rooms) && meta.rooms.length) {
+          const seenR = new Set((rooms || []).map(r => r.id));
+          meta.rooms.forEach(r => {
+            if (r.id && !seenR.has(r.id)) { rooms.push(r); seenR.add(r.id); restoredCount++; }
+          });
+          persistRooms();
+        }
+        // Merge statuses without duplicates
+        if (Array.isArray(meta.statuses) && meta.statuses.length) {
+          const seenS = new Set((statuses || []).map(s => s.id));
+          meta.statuses.forEach(s => {
+            if (s.id && !seenS.has(s.id)) { statuses.push(s); seenS.add(s.id); restoredCount++; }
+          });
+          persistStatuses();
+        }
+        // Merge per-room messages
+        const rids = Array.isArray(meta.roomIds) ? meta.roomIds : [];
+        let restoredMsgs = 0;
+        for (let i = 0; i < rids.length; i += 4) {
+          const batchIds = rids.slice(i, i + 4);
+          await Promise.all(batchIds.map(async (rid) => {
+            try {
+              const rSnap = await backupCol.doc(safeBackupRoomId(rid)).get();
+              if (!rSnap.exists) return;
+              const rData = rSnap.data() || {};
+              const cloudMsgs = Array.isArray(rData.msgs) ? rData.msgs : [];
+              if (!cloudMsgs.length) return;
+              const idbList = await idbGet('msgs_' + rid);
+              const localMsgs = Array.isArray(idbList) && idbList.length ? idbList : loadRoomMsgs(rid);
+              const sig = m => m.id || `${m.createdAt || 0}|${m.sender || ''}|${m.text || ''}`;
+              const seenM = new Set(localMsgs.map(sig));
+              let added = 0;
+              cloudMsgs.forEach(m => {
+                const k = sig(m);
+                if (!seenM.has(k)) { localMsgs.push(m); seenM.add(k); added++; }
+              });
+              if (added > 0) {
+                localMsgs.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+                persistRoomMsgs(rid, localMsgs);
+                restoredMsgs += added;
+              }
+            } catch (e) {}
+          }));
+        }
+        // Soft-restore missing prefs (without overwriting user toggles/timestamps)
+        if (meta.prefsLite && typeof meta.prefsLite === 'object') {
+          if (!prefs.bio && meta.prefsLite.bio) prefs.bio = meta.prefsLite.bio;
+          if (!prefs.pin && meta.prefsLite.pin) prefs.pin = meta.prefsLite.pin;
+          if ((!prefs.favs || !prefs.favs.length) && Array.isArray(meta.prefsLite.favs)) prefs.favs = meta.prefsLite.favs;
+          if ((!prefs.pinnedChats || !prefs.pinnedChats.length) && Array.isArray(meta.prefsLite.pinnedChats)) prefs.pinnedChats = meta.prefsLite.pinnedChats;
+        }
+        prefs.lastCloudRestoreAt = Date.now();
+        savePrefs();
+        updateCloudBackupUI();
+        if (restoredCount > 0 || restoredMsgs > 0) {
+          renderChatList(); renderContacts(); renderStatuses();
+          if (typeof activeRoomId !== 'undefined' && activeRoomId && typeof openRoom === 'function') {
+            try { openRoom(activeRoomId); } catch (e) {}
+          }
+          toast(`تم استرجاع ${restoredMsgs} رسالة و${restoredCount} عنصر من السحابة ☁️`);
+        } else if (isManual) {
+          toast('كل رسائلك وبياناتك محدثة ومطابقة للنسخة السحابية ✅');
+        }
+      } catch (e) {
+        console.warn('Cloud restore error:', e);
+        if (isManual) toast('تعذر الاسترجاع السحابي. تأكد من تحديث قواعد Firestore.');
+      } finally {
+        cloudRestoreRunning = false;
+        if (btn && isManual) { btn.disabled = false; btn.textContent = '🔄 استرجاع الآن'; }
+      }
+    }
+    function checkAutoCloudSchedule() {
+      if (!db || !currentUser) return;
+      const now = Date.now();
+      if (prefs.autoRestoreEnabled !== false && (now - (prefs.lastCloudRestoreAt || 0) >= CLOUD_RESTORE_INTERVAL_MS)) {
+        runCloudRestore(false);
+      }
+      if (prefs.autoBackupEnabled !== false && (now - (prefs.lastCloudBackupAt || 0) >= CLOUD_BACKUP_INTERVAL_MS)) {
+        runCloudBackup(false);
+      }
+    }
+
     function onUserSignedIn(user) {
       currentUser = user;
       // Load local persisted data IMMEDIATELY so nothing ever disappears
@@ -2389,14 +2848,56 @@ service cloud.firestore {
       contacts = loadLocal('contacts', []);
       statuses = loadLocal('statuses', []);
       scheduledMsgs = loadLocal('scheduled', []);
+      // Hydrate from IndexedDB too so nothing vanishes on refresh if localStorage hits 5MB
+      Promise.all([idbGet('rooms'), idbGet('contacts'), idbGet('statuses'), idbGet('scheduled'), idbGet('prefs_mirror')]).then(([rI, cI, sI, scI, pI]) => {
+        let changed = false;
+        if (pI && typeof pI === 'object') {
+          const mergedDrafts = { ...(pI.drafts || {}), ...(prefs.drafts || {}) };
+          prefs = { ...pI, ...prefs, drafts: mergedDrafts };
+          if (!prefs.lastActiveRoomId && pI.lastActiveRoomId) prefs.lastActiveRoomId = pI.lastActiveRoomId;
+          if (!prefs.lastRailTab && pI.lastRailTab) prefs.lastRailTab = pI.lastRailTab;
+          if (!prefs.lastFilter && pI.lastFilter) prefs.lastFilter = pI.lastFilter;
+          applyPrefs();
+          if (typeof updateCloudBackupUI === 'function') updateCloudBackupUI();
+          if (pI.lastFilter && pI.lastFilter !== activeFilter) {
+            activeFilter = pI.lastFilter;
+            document.querySelectorAll('.filter-pill').forEach(x => x.classList.toggle('active', x.getAttribute('data-filter') === activeFilter));
+          }
+          if (pI.lastRailTab && ['chats', 'contacts', 'status', 'starred'].includes(pI.lastRailTab)) {
+            switchRailTab(pI.lastRailTab);
+          }
+          changed = true;
+        }
+        if (Array.isArray(rI) && rI.length) { rooms = mergeById(rooms, rI).sort((a, b) => (b.lastTs || 0) - (a.lastTs || 0)); changed = true; }
+        if (Array.isArray(cI) && cI.length) { contacts = mergeById(contacts, cI); changed = true; }
+        if (Array.isArray(sI) && sI.length) { statuses = mergeById(statuses, sI).sort((a, b) => (b.ts || 0) - (a.ts || 0)); changed = true; }
+        if (Array.isArray(scI) && scI.length && !scheduledMsgs.length) { scheduledMsgs = scI; }
+        if (changed) {
+          renderChatList(); renderContacts(); renderStatuses();
+          if (!activeRoomId && prefs.lastActiveRoomId && rooms.some(r => r.id === prefs.lastActiveRoomId)) {
+            openRoom(prefs.lastActiveRoomId);
+          }
+        }
+      }).catch(() => {});
       document.getElementById('auth-screen').classList.add('hidden');
       document.getElementById('app-shell').classList.remove('hidden');
       const av = document.getElementById('my-avatar');
       av.style.background = colorOf(user.email);
       refreshMyAvatars();
+      // Restore exact UI state from before refresh (filter, tab, open chat, draft)
+      if (prefs.lastFilter) {
+        activeFilter = prefs.lastFilter;
+        document.querySelectorAll('.filter-pill').forEach(x => x.classList.toggle('active', x.getAttribute('data-filter') === activeFilter));
+      }
+      if (prefs.lastRailTab && ['chats', 'contacts', 'status', 'starred'].includes(prefs.lastRailTab)) {
+        switchRailTab(prefs.lastRailTab);
+      }
       renderChatList();
       renderContacts();
       renderStatuses();
+      if (prefs.lastActiveRoomId && rooms.some(r => r.id === prefs.lastActiveRoomId)) {
+        openRoom(prefs.lastActiveRoomId);
+      }
       setSyncState(true, 'جاري الاتصال بـ Firebase...');
       if (db) {
         const _myName = (user.displayName || user.email.split('@')[0]).trim();
@@ -2413,6 +2914,16 @@ service cloud.firestore {
           saveFcmToken();
         }
       }
+      if (lastSeenTimer) clearInterval(lastSeenTimer);
+      lastSeenTimer = setInterval(() => {
+        if (db && currentUser && !document.hidden) {
+          db.collection('users').doc(currentUser.email.toLowerCase()).set({ lastSeen: Date.now() }, { merge: true }).catch(() => {});
+        }
+      }, 60000);
+      updateCloudBackupUI();
+      if (autoCloudTimer) clearInterval(autoCloudTimer);
+      setTimeout(() => checkAutoCloudSchedule(), 4500);
+      autoCloudTimer = setInterval(() => checkAutoCloudSchedule(), 30 * 60 * 1000);
       ensureProfileCompleted(user);
       if (prefs.pin) document.getElementById('pin-screen').classList.remove('hidden');
     }
@@ -2423,7 +2934,9 @@ service cloud.firestore {
       document.getElementById('tab-contacts').classList.toggle('hidden', t !== 'contacts');
       document.getElementById('tab-status').classList.toggle('hidden', t !== 'status');
       document.getElementById('tab-starred').classList.toggle('hidden', t !== 'starred');
-      const titles = { chats: 'الدردشات', contacts: 'جهات الاتصال', status: 'الحالات', starred: 'المميزة بنجمة' };
+      prefs.lastRailTab = t;
+      savePrefs();
+      const titles = { chats: 'الدردشات', contacts: 'أصدقائي', status: 'الحالات', starred: 'المميزة بنجمة' };
       document.getElementById('sidebar-title').textContent = titles[t] || 'الدردشات';
       if (t === 'starred') renderStarred();
       if (t === 'contacts') renderContacts();
@@ -2519,7 +3032,82 @@ service cloud.firestore {
     let titleFlashInterval = null;
     let origDocTitle = document.title;
     let callMicMuted = false;
-    let unsubCalls = null;
+    let unsubCalls = null, pc = null, localStream = null, unsubCallDoc = null, unsubIce = null;
+    const RTC_CONFIG = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun1.l.google.com:19302' }] };
+
+    function cleanupWebRTC() {
+      if (unsubCallDoc) { unsubCallDoc(); unsubCallDoc = null; }
+      if (unsubIce) { unsubIce(); unsubIce = null; }
+      if (pc) { try { pc.close(); } catch (e) {} pc = null; }
+      if (localStream) { localStream.getTracks().forEach(t => t.stop()); localStream = null; }
+      const rem = document.getElementById('remote-call-audio');
+      if (rem) rem.srcObject = null;
+    }
+
+    async function setupWebRTCPeer(callId, isCaller) {
+      if (!navigator.mediaDevices || !window.RTCPeerConnection || !db) return;
+      cleanupWebRTC();
+      try {
+        localStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      } catch (e) {
+        toast('اسمح بصلاحية الميكروفون عشان المكالمة الصوتية تشتغل.');
+        return;
+      }
+      pc = new RTCPeerConnection(RTC_CONFIG);
+      localStream.getTracks().forEach(t => pc.addTrack(t, localStream));
+      pc.ontrack = (ev) => {
+        const rem = document.getElementById('remote-call-audio');
+        if (rem && ev.streams[0]) { rem.srcObject = ev.streams[0]; rem.play().catch(() => {}); }
+      };
+
+      const callRef = db.collection('calls').doc(callId);
+      const myIce = callRef.collection(isCaller ? 'callerCandidates' : 'calleeCandidates');
+      const peerIce = callRef.collection(isCaller ? 'calleeCandidates' : 'callerCandidates');
+
+      pc.onicecandidate = (ev) => {
+        if (ev.candidate) myIce.add(ev.candidate.toJSON()).catch(() => {});
+      };
+
+      unsubIce = peerIce.onSnapshot(snap => {
+        snap.docChanges().forEach(ch => {
+          if (ch.type === 'added' && pc && pc.remoteDescription) {
+            pc.addIceCandidate(new RTCIceCandidate(ch.doc.data())).catch(() => {});
+          }
+        });
+      }, () => {});
+
+      if (isCaller) {
+        const offer = await pc.createOffer();
+        await pc.setLocalDescription(offer);
+        await callRef.set({ offer: { type: offer.type, sdp: offer.sdp } }, { merge: true });
+        unsubCallDoc = callRef.onSnapshot(async snap => {
+          const d = snap.data() || {};
+          if (d.answer && pc && !pc.currentRemoteDescription) {
+            await pc.setRemoteDescription(new RTCSessionDescription(d.answer)).catch(() => {});
+            if (callState && callState.status === 'ringing') {
+              callState.status = 'connected';
+              stopRingingSound();
+              document.getElementById('call-avatar-ring').classList.remove('ringing');
+              document.getElementById('call-sublabel').textContent = 'مكالمة صوتية متصلة';
+              document.getElementById('call-mute-wrap').classList.remove('hidden');
+              startCallTimer();
+            }
+          }
+          if (d.status === 'ended' && callState && callState.id === callId) {
+            endActiveCall('تم إنهاء المكالمة.');
+          }
+        }, () => {});
+      } else {
+        const snap = await callRef.get();
+        const d = snap.data() || {};
+        if (d.offer) {
+          await pc.setRemoteDescription(new RTCSessionDescription(d.offer));
+          const answer = await pc.createAnswer();
+          await pc.setLocalDescription(answer);
+          await callRef.set({ answer: { type: answer.type, sdp: answer.sdp }, status: 'accepted', answeredAt: Date.now() }, { merge: true });
+        }
+      }
+    }
 
     function updateNotifBtnUI() {
       const btn = document.getElementById('req-notif-btn');
@@ -2724,6 +3312,7 @@ service cloud.firestore {
       document.getElementById('call-decline-label').textContent = 'إنهاء';
       startCallTimer();
       if (db && callState.id) {
+        setupWebRTCPeer(callState.id, false);
         db.collection('calls').doc(callState.id).set({ status: 'accepted', answeredAt: Date.now() }, { merge: true }).catch(() => {});
       }
     }
@@ -2733,6 +3322,7 @@ service cloud.firestore {
       callState = null;
       stopRingingSound();
       stopCallTimer();
+      cleanupWebRTC();
       document.getElementById('call-overlay').classList.add('hidden');
       if (db && prev && prev.id) {
         db.collection('calls').doc(prev.id).set({ status: 'ended', endedAt: Date.now() }, { merge: true }).catch(() => {});
@@ -2755,7 +3345,7 @@ service cloud.firestore {
           calleeEmail: p.email.toLowerCase(),
           status: 'ringing',
           createdAt: Date.now()
-        }).catch(err => {
+        }).then(() => setupWebRTCPeer(cid, true)).catch(err => {
           toast('تعذر إرسال الرنة: تحقق من قواعد Firestore (' + (err.code || err.message) + ')');
         });
       }
@@ -2852,7 +3442,7 @@ service cloud.firestore {
 
       document.querySelectorAll('[data-close-modal]').forEach(b => b.addEventListener('click', () => closeModal(b.getAttribute('data-close-modal'))));
       document.querySelectorAll('[data-rail-tab]').forEach(b => b.addEventListener('click', () => switchRailTab(b.getAttribute('data-rail-tab'))));
-      document.querySelectorAll('.filter-pill').forEach(p => p.addEventListener('click', () => { document.querySelectorAll('.filter-pill').forEach(x => x.classList.remove('active')); p.classList.add('active'); activeFilter = p.getAttribute('data-filter'); renderChatList(); }));
+      document.querySelectorAll('.filter-pill').forEach(p => p.addEventListener('click', () => { document.querySelectorAll('.filter-pill').forEach(x => x.classList.remove('active')); p.classList.add('active'); activeFilter = p.getAttribute('data-filter'); prefs.lastFilter = activeFilter; savePrefs(); renderChatList(); }));
       let dirSearchTimer = null;
       document.getElementById('chat-search-input').addEventListener('input', (e) => {
         renderChatList();
@@ -3022,12 +3612,30 @@ service cloud.firestore {
 
       document.getElementById('clear-chat-btn').addEventListener('click', () => {
         if (!activeRoomId) return;
-        showConfirm('مسح الرسائل', 'هل تريد مسح جميع الرسائل داخل هذه المحادثة؟', () => {
+        showConfirm('مسح الرسائل', 'هل تريد مسح جميع الرسائل داخل هذه المحادثة (من جهازك ومن السيرفر)؟', async () => {
+          const rid = activeRoomId;
+          const oldIds = activeMessages.map(m => m.id).filter(Boolean);
           activeMessages = [];
-          persistRoomMsgs(activeRoomId, []);
-          const room = rooms.find(r => r.id === activeRoomId);
+          persistRoomMsgs(rid, []);
+          idbDel('msgs_' + rid);
+          const room = rooms.find(r => r.id === rid);
           if (room) { room.lastMessage = ''; persistRooms(); renderChatList(); }
-          renderMessages(); toast('تم مسح الرسائل.');
+          renderMessages();
+          if (db) {
+            try {
+              for (let i = 0; i < oldIds.length; i += 400) {
+                const batch = db.batch();
+                oldIds.slice(i, i + 400).forEach(mid => batch.delete(db.collection('rooms').doc(rid).collection('messages').doc(mid)));
+                await batch.commit();
+              }
+              await db.collection('rooms').doc(rid).set({ lastMessage: '' }, { merge: true });
+              if (currentUser) {
+                const em = currentUser.email.toLowerCase();
+                await db.collection('users').doc(em).collection('backups').doc(safeBackupRoomId(rid)).delete().catch(() => {});
+              }
+            } catch (e) {}
+          }
+          toast('تم مسح الرسائل نهائياً.');
         });
       });
 
@@ -3053,12 +3661,43 @@ service cloud.firestore {
 
       document.getElementById('delete-chat-btn').addEventListener('click', () => {
         if (!activeRoomId) return;
-        showConfirm('حذف المحادثة', 'هل تريد حذف هذه المحادثة من القائمة؟', () => {
-          rooms = rooms.filter(r => r.id !== activeRoomId);
+        showConfirm('حذف المحادثة', 'هل تريد حذف هذه المحادثة من القائمة ومن السيرفر؟', async () => {
+          const rid = activeRoomId;
+          rooms = rooms.filter(r => r.id !== rid);
           persistRooms();
+          idbDel('msgs_' + rid);
+          try { localStorage.removeItem(storeKey('msgs_' + rid)); } catch (e) {}
+          if (unsubMsgs) { unsubMsgs(); unsubMsgs = null; }
+          if (unsubPeer) { unsubPeer(); unsubPeer = null; }
           activeRoomId = null; activeMessages = [];
+          if (prefs.lastActiveRoomId === rid) { prefs.lastActiveRoomId = ''; }
+          if (prefs.drafts && prefs.drafts[rid]) { delete prefs.drafts[rid]; }
+          savePrefs();
           document.getElementById('app-shell').classList.remove('mobile-chat-open');
-          renderActiveHeader(); renderChatList(); toast('تم حذف المحادثة.');
+          renderActiveHeader(); renderChatList();
+          if (db) {
+            try {
+              const msgsCol = db.collection('rooms').doc(rid).collection('messages');
+              while (true) {
+                const snap = await msgsCol.limit(400).get();
+                if (snap.empty) break;
+                const batch = db.batch();
+                snap.docs.forEach(d => batch.delete(d.ref));
+                await batch.commit();
+              }
+              await db.collection('rooms').doc(rid).delete();
+              if (currentUser) {
+                const em = currentUser.email.toLowerCase();
+                const bCol = db.collection('users').doc(em).collection('backups');
+                await bCol.doc(safeBackupRoomId(rid)).delete().catch(() => {});
+                await bCol.doc('auto_latest').set({
+                  rooms: (rooms || []).slice(0, 200),
+                  roomIds: (rooms || []).map(r => r.id).filter(Boolean)
+                }, { merge: true }).catch(() => {});
+              }
+            } catch (e) { console.warn('deleteChat cleanup error:', e); }
+          }
+          toast('تم حذف المحادثة.');
         });
       });
       document.getElementById('unpin-msg-btn').addEventListener('click', () => {
@@ -3236,8 +3875,10 @@ service cloud.firestore {
         closeModal('profile-modal');
       });
       document.getElementById('logout-btn').addEventListener('click', () => {
-        if (unsubRooms) unsubRooms(); if (unsubMsgs) unsubMsgs(); if (unsubStatuses) unsubStatuses(); if (unsubCalls) unsubCalls();
-        unsubRooms = null; unsubMsgs = null; unsubStatuses = null; unsubCalls = null;
+        if (unsubRooms) unsubRooms(); if (unsubMsgs) unsubMsgs(); if (unsubStatuses) unsubStatuses(); if (unsubCalls) unsubCalls(); if (unsubPeer) unsubPeer();
+        if (lastSeenTimer) clearInterval(lastSeenTimer);
+        cleanupWebRTC();
+        unsubRooms = null; unsubMsgs = null; unsubStatuses = null; unsubCalls = null; unsubPeer = null; lastSeenTimer = null;
         activeRoomId = null; activeMessages = []; rooms = []; contacts = []; statuses = [];
         currentUser = null;
         if (auth) { try { auth.signOut(); } catch (e) {} }
@@ -3272,6 +3913,7 @@ service cloud.firestore {
       document.getElementById('call-decline-btn').addEventListener('click', () => endActiveCall('تم إنهاء المكالمة.'));
       document.getElementById('call-mute-btn').addEventListener('click', () => {
         callMicMuted = !callMicMuted;
+        if (localStream) localStream.getAudioTracks().forEach(t => { t.enabled = !callMicMuted; });
         const btn = document.getElementById('call-mute-btn');
         btn.classList.toggle('active', callMicMuted);
         btn.innerHTML = callMicMuted ? '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="1" y1="1" x2="23" y2="23"/><path d="M9 9v3a3 3 0 0 0 5.12 2.12M15 9.34V4a3 3 0 0 0-5.94-.6"/><path d="M17 16.95A7 7 0 0 1 5 12v-2m14 0v2a7 7 0 0 1-.11 1.23"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>' : '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>';
@@ -3404,6 +4046,60 @@ service cloud.firestore {
         scrollReadTimer = setTimeout(markScrolledMessagesRead, 180);
       });
 
+      // Group Management
+      const renderManageGroup = () => {
+        const room = rooms.find(r => r.id === activeRoomId);
+        if (!room || !room.isGroup) return;
+        document.getElementById('mg-name-input').value = room.groupName || '';
+        const box = document.getElementById('mg-members-list');
+        const myEm = currentUser.email.toLowerCase();
+        box.innerHTML = (room.participants || []).map(em => `
+          <div class="contact-card" style="padding:7px 10px;">
+            <span dir="ltr" style="font-size:12.5px;overflow:hidden;text-overflow:ellipsis;">${esc(em)}${em === myEm ? ' (أنت)' : ''}</span>
+            ${em !== myEm ? `<button type="button" class="icon-btn" data-rm-mem="${esc(em)}" style="color:var(--danger);" title="إزالة">✕</button>` : ''}
+          </div>`).join('');
+        box.querySelectorAll('[data-rm-mem]').forEach(btn => btn.addEventListener('click', async () => {
+          const target = btn.getAttribute('data-rm-mem');
+          room.participants = (room.participants || []).filter(x => x !== target);
+          persistRooms(); renderManageGroup(); renderActiveHeader(); renderChatList();
+          if (db) await db.collection('rooms').doc(room.id).set({ participants: room.participants }, { merge: true }).catch(() => {});
+          toast('تمت إزالة العضو.');
+        }));
+      };
+      document.getElementById('manage-group-btn').addEventListener('click', () => {
+        renderManageGroup(); openModal('manage-group-modal');
+      });
+      document.getElementById('mg-rename-btn').addEventListener('click', async () => {
+        const room = rooms.find(r => r.id === activeRoomId);
+        const newName = document.getElementById('mg-name-input').value.trim();
+        if (!room || !newName) return;
+        room.groupName = newName; persistRooms(); renderActiveHeader(); renderChatList();
+        if (db) await db.collection('rooms').doc(room.id).set({ groupName: newName }, { merge: true }).catch(() => {});
+        toast('تم تعديل اسم المجموعة.');
+      });
+      document.getElementById('mg-add-member-btn').addEventListener('click', async () => {
+        const room = rooms.find(r => r.id === activeRoomId);
+        const em = document.getElementById('mg-add-member-input').value.trim().toLowerCase();
+        if (!room || !em) return;
+        room.participants = Array.from(new Set([...(room.participants || []), em]));
+        persistRooms(); document.getElementById('mg-add-member-input').value = '';
+        renderManageGroup(); renderActiveHeader(); renderChatList();
+        if (db) await db.collection('rooms').doc(room.id).set({ participants: room.participants }, { merge: true }).catch(() => {});
+        toast('تمت إضافة العضو.');
+      });
+      document.getElementById('mg-leave-btn').addEventListener('click', async () => {
+        const room = rooms.find(r => r.id === activeRoomId);
+        if (!room) return;
+        const myEm = currentUser.email.toLowerCase();
+        room.participants = (room.participants || []).filter(x => x !== myEm);
+        if (db) await db.collection('rooms').doc(room.id).set({ participants: room.participants }, { merge: true }).catch(() => {});
+        rooms = rooms.filter(r => r.id !== room.id);
+        persistRooms(); closeModal('manage-group-modal');
+        activeRoomId = null; activeMessages = [];
+        document.getElementById('app-shell').classList.remove('mobile-chat-open');
+        renderActiveHeader(); renderChatList(); toast('غادرت المجموعة.');
+      });
+
       // Backup Export / Import JSON
       document.getElementById('backup-export-btn').addEventListener('click', () => {
         const msgs = {};
@@ -3432,6 +4128,100 @@ service cloud.firestore {
         };
         r.readAsText(f); e.target.value = '';
       });
+      // Auto Cloud Backup & Daily Restore controls
+      const chkAB = document.getElementById('chk-auto-backup');
+      if (chkAB) chkAB.addEventListener('change', (e) => {
+        prefs.autoBackupEnabled = !!e.target.checked;
+        savePrefs();
+        updateCloudBackupUI();
+        toast(prefs.autoBackupEnabled ? 'تم تفعيل النسخ السحابي التلقائي كل 3 أيام' : 'تم إيقاف النسخ السحابي التلقائي');
+      });
+      const chkAR = document.getElementById('chk-auto-restore');
+      if (chkAR) chkAR.addEventListener('change', (e) => {
+        prefs.autoRestoreEnabled = !!e.target.checked;
+        savePrefs();
+        updateCloudBackupUI();
+        toast(prefs.autoRestoreEnabled ? 'تم تفعيل الاسترجاع التلقائي اليومي' : 'تم إيقاف الاسترجاع التلقائي اليومي');
+      });
+      const btnCBN = document.getElementById('cloud-backup-now-btn');
+      if (btnCBN) btnCBN.addEventListener('click', () => runCloudBackup(true));
+      const btnCRN = document.getElementById('cloud-restore-now-btn');
+      if (btnCRN) btnCRN.addEventListener('click', () => runCloudRestore(true));
+      updateCloudBackupUI();
+
+      // Live cloud username/phone search inside Friends (أصدقائي) tab
+      let friendsSearchTimer = null;
+      const friendsSearchInp = document.getElementById('friends-search-input');
+      const friendsSearchBox = document.getElementById('friends-search-results');
+      if (friendsSearchInp && friendsSearchBox) {
+        friendsSearchInp.addEventListener('input', (e) => {
+          const rawQ = e.target.value.trim();
+          clearTimeout(friendsSearchTimer);
+          if (!rawQ) {
+            friendsSearchBox.classList.add('hidden');
+            friendsSearchBox.innerHTML = '';
+            return;
+          }
+          friendsSearchBox.classList.remove('hidden');
+          friendsSearchBox.innerHTML = '<div class="dir-search-title">نتائج البحث في الحسابات المسجلة</div><div style="font-size:12px;color:var(--text-muted);padding:4px 0;">جاري البحث...</div>';
+          friendsSearchTimer = setTimeout(async () => {
+            if (friendsSearchInp.value.trim() !== rawQ) return;
+            const res = await searchUsersInCloud(rawQ);
+            if (res.error) {
+              friendsSearchBox.innerHTML = `<div class="dir-search-title">نتائج البحث</div><div style="font-size:12px;color:var(--danger);">${esc(res.error)}</div>`;
+              return;
+            }
+            friendsSearchBox.innerHTML = '<div class="dir-search-title">اضغط لإضافة الصديق وبدء المحادثة</div><div id="friends-search-inner"></div>';
+            const inner = document.getElementById('friends-search-inner');
+            renderUserSearchCards(inner, res.users.slice(0, 12), {
+              compact: true,
+              onPick: async (u) => {
+                // Save to contacts (deduplicated) locally & in Firestore
+                const em = String(u.email || '').toLowerCase();
+                if (em && !contacts.some(c => String(c.email || '').toLowerCase() === em)) {
+                  const newC = { id: em, email: em, name: u.name || em.split('@')[0], note: u.note || '', phone: u.phone || '' };
+                  contacts.push(newC);
+                  persistContacts();
+                  renderContacts();
+                  if (db && currentUser) {
+                    db.collection('users').doc(currentUser.email.toLowerCase()).collection('contacts').doc(em).set(newC, { merge: true }).catch(() => {});
+                  }
+                }
+                friendsSearchInp.value = '';
+                friendsSearchBox.classList.add('hidden');
+                friendsSearchBox.innerHTML = '';
+                await startChatWith(u.email, u.name, u.note || '');
+                toast(`تم فتح المحادثة مع ${u.name}`);
+              }
+            });
+          }, 260);
+        });
+      }
+
+      // Auto-save unsent message draft per room across refreshes
+      const _msgInpDraft = document.getElementById('msg-input');
+      if (_msgInpDraft) {
+        _msgInpDraft.addEventListener('input', () => {
+          if (!activeRoomId) return;
+          if (!prefs.drafts || typeof prefs.drafts !== 'object') prefs.drafts = {};
+          const v = _msgInpDraft.value;
+          if (v) prefs.drafts[activeRoomId] = v;
+          else delete prefs.drafts[activeRoomId];
+          savePrefs();
+        });
+      }
+      // Clear draft right after sending a message
+      const _sendBtnDraft = document.getElementById('send-btn');
+      if (_sendBtnDraft) {
+        _sendBtnDraft.addEventListener('click', () => {
+          if (activeRoomId && prefs.drafts && prefs.drafts[activeRoomId]) {
+            setTimeout(() => {
+              const inp = document.getElementById('msg-input');
+              if (inp && !inp.value && prefs.drafts) { delete prefs.drafts[activeRoomId]; savePrefs(); }
+            }, 60);
+          }
+        });
+      }
     }
 
     (function init() {
