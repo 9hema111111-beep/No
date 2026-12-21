@@ -859,21 +859,17 @@
         btn.disabled = true;
         btn.querySelector('span').textContent = 'جاري فتح Google...';
         try {
+          await auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL);
           const provider = new firebase.auth.GoogleAuthProvider();
           provider.setCustomParameters({ prompt: 'select_account' });
           await auth.signInWithPopup(provider);
         } catch (err) {
-          if (err && (err.code === 'auth/popup-blocked' || err.code === 'auth/operation-not-supported-in-this-environment' || err.code === 'auth/cancelled-popup-request')) {
-            try {
-              const provider = new firebase.auth.GoogleAuthProvider();
-              provider.setCustomParameters({ prompt: 'select_account' });
-              await auth.signInWithRedirect(provider);
-              return;
-            } catch (err2) {
-              errBox.textContent = 'تعذر تسجيل الدخول (redirect): [' + (err2.code || 'unknown') + '] ' + (err2.message || '');
-            }
+          if (err && err.code === 'auth/popup-blocked') {
+            errBox.textContent = 'المتصفح منع نافذة تسجيل الدخول المنبثقة. اضغط على أيقونة القفل/الإعدادات بجانب الرابط بالأعلى ← اسمح بالنوافذ المنبثقة (Pop-ups) ← ثم اضغط الزر مرة أخرى.';
+          } else if (err && err.code === 'auth/popup-closed-by-user') {
+            errBox.textContent = 'تم إغلاق نافذة Google قبل إكمال الدخول. اضغط الزر مرة أخرى لإكمال التسجيل.';
           } else if (err && err.code === 'auth/unauthorized-domain') {
-            errBox.textContent = 'الدومين الحالي غير مضاف في Authorized domains: ' + location.hostname + ' ([' + err.code + '])';
+            errBox.textContent = 'الدومين غير مضاف في Authorized domains: ' + location.hostname;
           } else {
             errBox.textContent = 'تعذر تسجيل الدخول: [' + (err.code || 'unknown') + '] ' + (err.message || '');
           }
@@ -1009,13 +1005,6 @@
           auth = firebase.auth();
           db = firebase.firestore();
           try { db.settings({ experimentalAutoDetectLongPolling: true }); } catch (e) {}
-          auth.getRedirectResult().catch(err => {
-            if (err && err.code) {
-              const eb = document.getElementById('auth-error');
-              eb.textContent = 'تعذر إكمال تسجيل الدخول: [' + err.code + '] ' + (err.message || '');
-              eb.classList.remove('hidden');
-            }
-          });
           auth.onAuthStateChanged(u => {
             if (u) onUserSignedIn(u);
           });
