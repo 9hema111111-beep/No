@@ -1122,6 +1122,12 @@ service cloud.firestore {
         allow read, write: if request.auth != null;
       }
     }
+    match /calls/{callId} {
+      allow read, write: if request.auth != null;
+    }
+    match /feedback/{fbId} {
+      allow read, write: if request.auth != null;
+    }
   }
 }</div>
         <button type="button" class="secondary-btn" id="copy-rules-btn" style="margin-top:6px;">📋 نسخ القواعد</button>
@@ -1732,6 +1738,17 @@ service cloud.firestore {
                 playSecretEffect(eff);
               } else {
                 ping('recv');
+              }
+              if (document.hidden && 'Notification' in window && Notification.permission === 'granted') {
+                try {
+                  const previewBody = m.hidden ? 'رسالة جديدة' : (m.text || 'وسائط جديدة');
+                  const nm = new Notification(m.senderName || 'رسالة جديدة', {
+                    body: previewBody,
+                    tag: 'chatapp-msg-' + roomId,
+                    renotify: true
+                  });
+                  nm.onclick = () => { window.focus(); nm.close(); };
+                } catch (e) {}
               }
             });
           }
@@ -2467,7 +2484,9 @@ service cloud.firestore {
           calleeEmail: p.email.toLowerCase(),
           status: 'ringing',
           createdAt: Date.now()
-        }).catch(() => {});
+        }).catch(err => {
+          toast('تعذر إرسال الرنة: تحقق من قواعد Firestore (' + (err.code || err.message) + ')');
+        });
       }
     }
 
@@ -2487,7 +2506,9 @@ service cloud.firestore {
               endActiveCall('تم إنهاء المكالمة.');
             }
           });
-        }, () => {});
+        }, err => {
+          toast('تعذر استقبال الرنات: تحقق من قواعد Firestore (' + (err.code || err.message) + ')');
+        });
     }
 
     async function ensureProfileCompleted(user) {
