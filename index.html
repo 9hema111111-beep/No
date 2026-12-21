@@ -860,12 +860,22 @@
         btn.querySelector('span').textContent = 'جاري فتح Google...';
         try {
           const provider = new firebase.auth.GoogleAuthProvider();
+          provider.setCustomParameters({ prompt: 'select_account' });
           await auth.signInWithPopup(provider);
         } catch (err) {
-          if (err.code === 'auth/unauthorized-domain' || err.code === 'auth/operation-not-supported-in-this-environment') {
-            errBox.textContent = 'لتشغيل الدخول الحقيقي بـ Google: ارفع هذا الملف على Netlify ثم أضف رابط الموقع في Firebase → Authentication → Settings → Authorized domains.';
+          if (err && (err.code === 'auth/popup-blocked' || err.code === 'auth/operation-not-supported-in-this-environment' || err.code === 'auth/cancelled-popup-request')) {
+            try {
+              const provider = new firebase.auth.GoogleAuthProvider();
+              provider.setCustomParameters({ prompt: 'select_account' });
+              await auth.signInWithRedirect(provider);
+              return;
+            } catch (err2) {
+              errBox.textContent = 'تعذر تسجيل الدخول (redirect): [' + (err2.code || 'unknown') + '] ' + (err2.message || '');
+            }
+          } else if (err && err.code === 'auth/unauthorized-domain') {
+            errBox.textContent = 'الدومين الحالي غير مضاف في Authorized domains: ' + location.hostname + ' ([' + err.code + '])';
           } else {
-            errBox.textContent = 'تعذر تسجيل الدخول: ' + (err.message || err.code);
+            errBox.textContent = 'تعذر تسجيل الدخول: [' + (err.code || 'unknown') + '] ' + (err.message || '');
           }
           errBox.classList.remove('hidden');
         } finally {
@@ -999,6 +1009,13 @@
           auth = firebase.auth();
           db = firebase.firestore();
           try { db.settings({ experimentalAutoDetectLongPolling: true }); } catch (e) {}
+          auth.getRedirectResult().catch(err => {
+            if (err && err.code) {
+              const eb = document.getElementById('auth-error');
+              eb.textContent = 'تعذر إكمال تسجيل الدخول: [' + err.code + '] ' + (err.message || '');
+              eb.classList.remove('hidden');
+            }
+          });
           auth.onAuthStateChanged(u => {
             if (u) onUserSignedIn(u);
           });
